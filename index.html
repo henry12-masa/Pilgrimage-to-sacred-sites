@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>東京 聖地巡礼スポットDB</title>
+
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8398161859137802"
+crossorigin="anonymous"></script>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<style>
+*{box-sizing:border-box}
+
+body{
+margin:0;
+background:#0f172a;
+color:#fff;
+font-family:system-ui,-apple-system,sans-serif;
+}
+
+header{
+padding:24px;
+text-align:center;
+background:linear-gradient(135deg,#1e3a8a,#7c3aed,#f97316);
+}
+
+header h1{
+margin:0;
+font-size:30px;
+}
+
+header p{
+margin-top:8px;
+color:#ffedd5;
+}
+
+.wrap{
+max-width:1200px;
+margin:auto;
+padding:16px;
+}
+
+.grid{
+display:grid;
+grid-template-columns:380px 1fr;
+gap:16px;
+}
+
+.panel{
+background:#111827;
+border-radius:18px;
+padding:16px;
+border:1px solid rgba(255,255,255,.12);
+}
+
+label{
+display:block;
+margin:10px 0 6px;
+font-weight:700;
+}
+
+input,select,textarea{
+width:100%;
+padding:12px;
+border-radius:12px;
+border:1px solid rgba(255,255,255,.12);
+background:#020617;
+color:#fff;
+}
+
+button{
+border:0;
+border-radius:12px;
+padding:11px 14px;
+background:#ea580c;
+color:#fff;
+font-weight:700;
+cursor:pointer;
+}
+
+button.secondary{
+background:#475569;
+}
+
+button.danger{
+background:#dc2626;
+}
+
+.btns{
+display:flex;
+gap:8px;
+flex-wrap:wrap;
+margin-top:10px;
+}
+
+#map{
+height:620px;
+border-radius:18px;
+background:#334155;
+}
+
+.results{
+display:grid;
+gap:10px;
+max-height:560px;
+overflow:auto;
+margin-top:12px;
+}
+
+.shop{
+background:#020617;
+border:1px solid rgba(255,255,255,.1);
+border-radius:14px;
+padding:12px;
+}
+
+.shop h3{
+margin:0 0 6px;
+color:#fdba74;
+}
+
+.tag{
+display:inline-block;
+background:#334155;
+padding:4px 8px;
+border-radius:999px;
+font-size:12px;
+margin:2px;
+}
+
+.score{
+display:inline-block;
+background:#9a3412;
+padding:4px 8px;
+border-radius:999px;
+font-size:12px;
+font-weight:700;
+margin:2px;
+}
+
+.small{
+font-size:13px;
+color:#cbd5e1;
+line-height:1.6;
+}
+
+#dataBox{
+display:none;
+}
+
+textarea{
+min-height:200px;
+font-family:Consolas,monospace;
+}
+
+@media(max-width:900px){
+.grid{
+grid-template-columns:1fr;
+}
+#map{
+height:430px;
+}
+}
+</style>
+</head>
+
+<body>
+
+<header>
+<h1>東京 聖地巡礼スポットDB</h1>
+<p>アニメ・映画・ドラマ・漫画の舞台になった場所を地図で探せるDB</p>
+</header>
+
+<main class="wrap">
+
+<div class="grid">
+
+<section class="panel">
+
+<label>エリア</label>
+<select id="areaMode"></select>
+
+<label>検索</label>
+<input id="keyword" placeholder="例：新宿 君の名は。 アニメ 映画">
+
+<div class="btns">
+<button onclick="applySearch()">検索</button>
+<button class="secondary" onclick="showData()">CSV</button>
+<button class="secondary" onclick="showResults()">結果</button>
+<button class="danger" onclick="resetStores()">初期化</button>
+</div>
+
+<p id="status" class="small"></p>
+
+<div id="resultsBox" class="results"></div>
+
+<div id="dataBox">
+
+<p class="small">
+CSV形式：<br>
+id,name,area,address,lat,lng,work,category,tags
+</p>
+
+<textarea id="csvInput"></textarea>
+
+<div class="btns">
+<button onclick="applyCsv()">CSV反映</button>
+<button class="secondary" onclick="exportCsv()">CSV出力</button>
+</div>
+
+<textarea id="jsonBox"></textarea>
+
+</div>
+
+</section>
+
+<section class="panel">
+<div id="map"></div>
+</section>
+
+</div>
+
+</main>
+
+<script>
+
+const STORAGE_KEY = "tokyo_seichi_junrei_db_v1";
+
+/* ここにGoogleスプレッドシートのCSV URLを入れる */
+const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQK6JTsx1t1QtoM1eeks4EKO0UA-svjFPSUvslUOvx0J6dcY_m3JutlStJ_q1CYtSN6lU6aLHJE3XRh/pub?output=csv";
+
+/* 重くならないように最大表示件数 */
+const MAX_INITIAL_DISPLAY = 150;
+
+const DEFAULT_STORES = [
+{
+id:"seichi_001",
+name:"須賀神社 男坂",
+area:"四谷",
+address:"東京都新宿区須賀町5",
+lat:35.6879,
+lng:139.7202,
+work:"君の名は。",
+category:"アニメ映画",
+tags:["階段","新宿区","写真スポット","アニメ"]
+},
+{
+id:"seichi_002",
+name:"新宿御苑",
+area:"新宿",
+address:"東京都新宿区内藤町11",
+lat:35.6852,
+lng:139.7100,
+work:"言の葉の庭",
+category:"アニメ映画",
+tags:["庭園","新宿区","雨","アニメ"]
+},
+{
+id:"seichi_003",
+name:"神田明神",
+area:"御茶ノ水",
+address:"東京都千代田区外神田2-16-2",
+lat:35.7017,
+lng:139.7679,
+work:"ラブライブ！",
+category:"アニメ",
+tags:["神社","秋葉原周辺","アイドル","アニメ"]
+},
+{
+id:"seichi_004",
+name:"東京タワー",
+area:"芝公園",
+address:"東京都港区芝公園4-2-8",
+lat:35.6586,
+lng:139.7454,
+work:"東京リベンジャーズ ほか",
+category:"アニメ・映画・ドラマ",
+tags:["ランドマーク","港区","夜景","定番"]
+},
+{
+id:"seichi_005",
+name:"浅草寺 雷門",
+area:"浅草",
+address:"東京都台東区浅草2-3-1",
+lat:35.7111,
+lng:139.7967,
+work:"こちら葛飾区亀有公園前派出所 ほか",
+category:"漫画・アニメ",
+tags:["浅草","観光地","下町","漫画"]
+}
+];
+
+let stores = [];
+let filteredStores = [];
+let map;
+let markers = [];
+
+async function init(){
+
+stores = await loadStores();
+
+map = L.map("map").setView([35.681236,139.767125],11);
+
+L.tileLayer(
+"https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+{
+maxZoom:19,
+attribution:"&copy; OpenStreetMap contributors"
+}
+).addTo(map);
+
+document.getElementById("areaMode").addEventListener("change",applySearch);
+
+document.getElementById("keyword").addEventListener("input",applySearch);
+
+buildAreas();
+
+applySearch();
+
+}
+
+async function loadStores(){
+
+try{
+
+if(CSV_URL){
+
+const res = await fetch(CSV_URL);
+
+const text = await res.text();
+
+const csvData = parseCsv(text);
+
+if(csvData.length) return csvData;
+
+}
+
+}catch(e){
+console.error(e);
+}
+
+return DEFAULT_STORES;
+
+}
+
+function parseCsvLine(line){
+const result = [];
+let current = "";
+let inQuotes = false;
+
+for(let i=0;i<line.length;i++){
+const char = line[i];
+const next = line[i+1];
+
+if(char === '"' && inQuotes && next === '"'){
+current += '"';
+i++;
+}else if(char === '"'){
+inQuotes = !inQuotes;
+}else if(char === "," && !inQuotes){
+result.push(current);
+current = "";
+}else{
+current += char;
+}
+}
+
+result.push(current);
+return result;
+}
+
+function parseCsv(text){
+
+const lines = text.trim().split(/\r?\n/);
+
+if(lines.length < 2) return [];
+
+const data = [];
+
+for(let i=1;i<lines.length;i++){
+
+const row = parseCsvLine(lines[i]);
+
+if(row.length < 8) continue;
+
+const lat = Number(row[4]);
+const lng = Number(row[5]);
+
+if(!row[0] || !row[1] || Number.isNaN(lat) || Number.isNaN(lng)) continue;
+
+data.push({
+id:row[0],
+name:row[1],
+area:row[2],
+address:row[3],
+lat:lat,
+lng:lng,
+work:row[6] || "",
+category:row[7] || "",
+tags:(row[8]||"").split("|").filter(Boolean)
+});
+
+}
+
+return data;
+
+}
+
+function buildAreas(){
+
+const select = document.getElementById("areaMode");
+
+const areas = [...new Set(stores.map(x=>x.area).filter(Boolean))];
+
+select.innerHTML = '<option value="all">東京全体</option>';
+
+areas.forEach(a=>{
+
+const opt = document.createElement("option");
+
+opt.value = a;
+
+opt.textContent = a;
+
+select.appendChild(opt);
+
+});
+
+}
+
+function applySearch(){
+
+const area = document.getElementById("areaMode").value;
+
+const kw = document.getElementById("keyword").value.toLowerCase();
+
+let results = stores.filter(s=>{
+
+const text = [
+s.name,
+s.area,
+s.address,
+s.work,
+s.category,
+(s.tags||[]).join(" ")
+].join(" ").toLowerCase();
+
+return (area==="all" || s.area===area)
+&& (!kw || text.includes(kw));
+
+});
+
+filteredStores = results.slice(0,MAX_INITIAL_DISPLAY);
+
+renderResults();
+
+renderMarkers();
+
+document.getElementById("status").textContent =
+filteredStores.length + "件表示 / 該当" +
+results.length + "件";
+
+}
+
+function renderResults(){
+
+const box = document.getElementById("resultsBox");
+
+if(!filteredStores.length){
+
+box.innerHTML = "該当なし";
+
+return;
+
+}
+
+box.innerHTML = filteredStores.map((s,i)=>`
+
+<div class="shop">
+
+<h3>${i+1}. ${escapeHtml(s.name)}</h3>
+
+<p>${escapeHtml(s.address)}</p>
+
+<p class="small">作品：${escapeHtml(s.work || "未設定")}</p>
+
+<p>
+
+<span class="score">聖地</span>
+
+<span class="tag">${escapeHtml(s.area)}</span>
+
+${s.category ? `<span class="tag">${escapeHtml(s.category)}</span>` : ""}
+
+${(s.tags||[]).map(t=>`
+<span class="tag">${escapeHtml(t)}</span>
+`).join("")}
+
+</p>
+
+<div class="btns">
+
+<button class="secondary"
+onclick="focusStore('${s.id}')">
+地図
+</button>
+
+<button onclick="openGoogle('${s.id}')">
+GoogleMap
+</button>
+
+</div>
+
+</div>
+
+`).join("");
+
+}
+
+function renderMarkers(){
+
+markers.forEach(m=>m.remove());
+
+markers = [];
+
+filteredStores.forEach(s=>{
+
+const marker = L.marker([s.lat,s.lng]).addTo(map);
+
+marker.storeId = s.id;
+
+marker.bindPopup("<b>"+escapeHtml(s.name)+"</b><br>"+escapeHtml(s.work || ""));
+
+markers.push(marker);
+
+});
+
+}
+
+function focusStore(id){
+
+const s = stores.find(x=>x.id===id);
+
+if(!s) return;
+
+map.setView([s.lat,s.lng],16);
+
+const m = markers.find(x=>x.storeId===id);
+
+if(m) m.openPopup();
+
+}
+
+function openGoogle(id){
+
+const s = stores.find(x=>x.id===id);
+
+if(!s) return;
+
+window.open(
+"https://www.google.com/maps/search/?api=1&query="
++ encodeURIComponent(s.name+" "+s.address),
+"_blank"
+);
+
+}
+
+function applyCsv(){
+
+const raw = document.getElementById("csvInput").value;
+
+stores = parseCsv(raw);
+
+buildAreas();
+
+applySearch();
+
+}
+
+function csvEscape(value){
+const str = String(value ?? "");
+if(/[",\n]/.test(str)){
+return '"' + str.replace(/"/g,'""') + '"';
+}
+return str;
+}
+
+function exportCsv(){
+
+const csv = stores.map(s=>
+[
+s.id,
+s.name,
+s.area,
+s.address,
+s.lat,
+s.lng,
+s.work || "",
+s.category || "",
+(s.tags||[]).join("|")
+].map(csvEscape).join(",")
+).join("\n");
+
+document.getElementById("csvInput").value =
+"id,name,area,address,lat,lng,work,category,tags\n"+csv;
+
+document.getElementById("jsonBox").value =
+JSON.stringify(stores,null,2);
+
+}
+
+function resetStores(){
+
+localStorage.removeItem(STORAGE_KEY);
+
+stores = DEFAULT_STORES;
+
+buildAreas();
+
+applySearch();
+
+}
+
+function showData(){
+
+document.getElementById("dataBox").style.display = "block";
+
+document.getElementById("resultsBox").style.display = "none";
+
+exportCsv();
+
+}
+
+function showResults(){
+
+document.getElementById("dataBox").style.display = "none";
+
+document.getElementById("resultsBox").style.display = "grid";
+
+}
+
+function escapeHtml(str){
+return String(str ?? "")
+.replace(/&/g,"&amp;")
+.replace(/</g,"&lt;")
+.replace(/>/g,"&gt;")
+.replace(/"/g,"&quot;")
+.replace(/'/g,"&#039;");
+}
+
+window.addEventListener("load",init);
+
+</script>
+
+<div style="max-width:1200px;margin:30px auto;padding:0 16px;">
+
+<ins class="adsbygoogle"
+style="display:block"
+data-ad-client="ca-pub-8398161859137802"
+data-ad-slot="5599163841"
+data-ad-format="auto"
+data-full-width-responsive="true"></ins>
+
+<script>
+(adsbygoogle = window.adsbygoogle || []).push({});
+</script>
+
+</div>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+<script defer src="/_vercel/insights/script.js"></script>
+</body>
+</html>
